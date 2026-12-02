@@ -35,6 +35,7 @@ ETFS = {
 }
 EXTENDED = 0.08      # > 8% above 50d SMA -> wait for 21EMA pullback
 STOP_PCT = 0.08      # Minervini max loss
+PINNED_RANGE = 0.05  # 40-day range below this -> likely pending acquisition, not a leader
 
 
 def etf_table(px: pd.DataFrame) -> pd.DataFrame:
@@ -170,8 +171,13 @@ def main(prices, plan_path, sp_path, events_path, out_dir) -> None:
 
     etf_table(px).round(4).to_csv(out / "etfs.csv", index=False)
 
-    lead = (full[full["verdict"] == "PASS"].sort_values("rs_pct", ascending=False)
-            .groupby("sector").head(8))
+    # Price-pinned names (40-day high/low range < 5%) are usually pending cash acquisitions
+    # (e.g. PTC at $205 deal price): no momentum upside, excluded from the leader pool.
+    wide = px.pivot(index="date", columns="ticker", values="high").iloc[-40:].max() / \
+        px.pivot(index="date", columns="ticker", values="low").iloc[-40:].min() - 1
+    pinned = set(wide[wide < PINNED_RANGE].index)
+    lead = (full[(full["verdict"] == "PASS") & ~full["ticker"].isin(pinned)]
+            .sort_values("rs_pct", ascending=False).groupby("sector").head(8))
     lead[["ticker", "name", "sector", "industry", "rs_pct", "close", "pct_from_hi", "pct_vs_sma50",
           "ret_1m"]].round(4).to_csv(out / "leaders.csv", index=False)
 
